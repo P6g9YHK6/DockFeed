@@ -13,6 +13,7 @@ DockFeed reads the Docker socket, works out which source repository each contain
 Complementary to Watchtower (auto-updates) and Diun (notifications), DockFeed gives you the full release notes in one place so you stay informed on your terms.
 
 No database, no required API tokens, no config file. Plain Python with a single dependency (feedparser), shipped as a 24 MB `scratch` image (about 9 MB to download) for amd64, arm64 and armv7.
+
 <p align="center"><img width="686" height="480" alt="demo" src="https://github.com/user-attachments/assets/f1ae9975-c82a-4292-ba45-d7e719a950b6" /></p>
 
 ## Quick start
@@ -34,15 +35,15 @@ services:
       - no-new-privileges:true
 ```
 
+Then subscribe to `http://<host>:8080/feed.atom` in your RSS/Atom reader. The first scan takes a few seconds; `/status` shows what was found.
+
 See [Security](#security) for what limits DockFeed's calls, and for a setup behind a socket proxy.
 
 ### Unraid (Community Applications)
 
 DockFeed is available in [Community Applications](https://unraid.net/community/apps) (search "DockFeed").
 
-The template drops all capabilities and runs with a read-only filesystem, and DockFeed itself only ever makes three read-only calls to the Docker API (see [Security](#security)). A zero-config install that fits right alongside Watchtower or Diun on your Unraid server.
-
-Then subscribe to `http://<host>:8080/feed.atom` in your RSS/Atom reader. The first scan takes a few seconds; `/status` shows what was found.
+The template drops all capabilities and runs with a read-only filesystem, and DockFeed itself only ever makes three read-only calls to the Docker API (see [Security](#security)). It's a zero-config install that fits right alongside Watchtower or Diun on your Unraid server.
 
 ### Image tags
 
@@ -58,11 +59,11 @@ Then subscribe to `http://<host>:8080/feed.atom` in your RSS/Atom reader. The fi
 | --- | --- |
 | `/feed.atom` (or `/`) | The merged Atom feed, newest first |
 | `/feed.atom?container=sonarr,radarr` | Only these containers |
-| `/feed.atom?kind=release` | Drop the commit fallbacks, `kind=commit` for the opposite |
+| `/feed.atom?kind=release` | Drop the commit fallbacks; `kind=commit` for the opposite |
 | `/status` | JSON: every repo, how it was resolved, errors, and which containers couldn't be resolved |
 | `/healthz` | Liveness |
 
-Subscribe with any RSS/Atom reader, the feed works with both.
+Any RSS or Atom reader can subscribe to it.
 
 Each entry is titled `<container>: <release>` (or `<container> (commit): <message>`), keeps the original release notes, and ends with a line linking the repo, the containers using it and the host they run on, and the version currently running when the image says so, e.g. `github.com/DIYgod/RSSHub · used by rsshub on Tower · running 2026-10-31`. Containers are also set as Atom categories, so readers that filter on tags can use them.
 
@@ -105,7 +106,7 @@ A busy container can fill your reader with updates all day. In summary mode Dock
 
 Set `FEED_TYPE=summary` for every container, or `dockfeed.feed=summary` on the ones you want. `dockfeed.feed=direct` does the opposite when `FEED_TYPE=summary`. Containers sharing a repo share one summary, and a label on any of them applies to all of them.
 
-`SUMMARY_CUTOFF` and `SUMMARY_PERIOD` set the schedule for all of them, there's no label for it. The default is every day at midnight. `SUMMARY_CUTOFF` is in the time zone set by `TZ`, or UTC without one, and stays at that time of day when daylight saving changes (so that day's window is an hour shorter or longer). Shorter periods line up on it too, so `6h` with `07:00` means 01:00, 07:00, 13:00 and 19:00. Longer periods count from 1 Jan 1970, so `48h` fires every second day and `7d` always lands on a Thursday. A summary shows up on the first scan after the cutoff, so up to one `REFRESH_INTERVAL` late.
+`SUMMARY_CUTOFF` and `SUMMARY_PERIOD` set the schedule for all of them; there's no label for it. The default is every day at midnight. `SUMMARY_CUTOFF` is in the time zone set by `TZ`, or UTC without one, and stays at that time of day when daylight saving changes (so that day's window is an hour shorter or longer). Shorter periods line up on it too, so `6h` with `07:00` means 01:00, 07:00, 13:00 and 19:00. Longer periods count from 1 Jan 1970, so `48h` fires every second day and `7d` always lands on a Thursday. A summary shows up on the first scan after the cutoff, so up to one `REFRESH_INTERVAL` late.
 
 - No updates means no entry.
 - The feed shows the summaries of the last `ITEMS_PER_REPO` periods.
@@ -117,7 +118,7 @@ DockFeed stores nothing for this. Each scan works the summaries out from the cur
 - A release whose date changes when edited moves to a later summary, so it can appear twice.
 - Entries with no date never appear.
 
-`/status` shows each repo's `feed` type, how many updates are `held` and `next_summary`.
+`/status` shows each repo's `feed` type, how many updates are `held`, and when the next summary goes out (`next_summary`).
 
 ## Container labels
 
@@ -151,7 +152,7 @@ Filters run before the staleness check, so a project that only ships filtered-ou
 | `EXCLUDE` | | Regex on titles applied to every repo, e.g. `(?i)-rc\|beta\|alpha\|nightly` |
 | `INCLUDE_STOPPED` | `false` | Also follow stopped containers |
 | `LOG_LEVEL` | `INFO` | `DEBUG` also logs every HTTP request |
-| `DISCOVER` | `true` | Steps 5 to 8 above |
+| `DISCOVER` | `true` | Enables lookup steps 5 to 8 of [repo matching](#how-a-container-is-matched-to-a-repo) |
 | `GITHUB_TOKEN` | | Optional, any token with no scopes. Raises the GitHub API limit used by steps 7 and 8 from 60 to 5000 requests an hour |
 | `HOST_NAME` | the Docker host's name | Shown in each entry as "used by x on HOST_NAME". Read from the engine (`/info`) by default, since inside a container `$HOSTNAME` is the container ID |
 | `FEED_TITLE` | `DockFeed` | |
@@ -163,7 +164,7 @@ DockFeed makes exactly three calls to the Engine API, all `GET`: `/containers/js
 
 The web server only hands out pages: `GET` and `HEAD` are the only methods it accepts (anything else gets a 405), requests with a body get a 400, URLs over 2 KB get a 414, idle connections time out after 15 seconds and at most 64 are served at once. The `Host` and `X-Forwarded-Proto` headers only make it into the feed's self link when they look like a real host and `http`/`https`. Nothing a client sends is ever passed to Docker.
 
-The allowlist above is what limits the calls. If you want that enforced outside DockFeed too, point `DOCKER_HOST` at a socket proxy that only allows `CONTAINERS`, `IMAGES` and `INFO` (leave `INFO` off and set `HOST_NAME` instead if you prefer), and drop the socket mount from DockFeed. The proxy sits on an internal network that only DockFeed joins, and publishes no ports. This is also in [`compose.socket-proxy.example.yaml`](compose.socket-proxy.example.yaml):
+The allowlist above is what limits the calls. If you want that enforced outside DockFeed too, point `DOCKER_HOST` at a socket proxy that only allows `CONTAINERS`, `IMAGES` and `INFO` (leave `INFO` off and set `HOST_NAME` instead if you prefer), and drop the socket mount from DockFeed. The proxy sits on an internal network shared only with DockFeed, and publishes no ports. This is also in [`compose.socket-proxy.example.yaml`](compose.socket-proxy.example.yaml):
 
 ```yaml
 services:
@@ -209,7 +210,7 @@ networks:
 
 On Unraid, set the template's Docker Host (under advanced) to the proxy and remove the Docker Socket path.
 
-The feed lists everything you run and which versions, so don't expose it publicly without auth.
+The feed lists everything you run and at which versions, so don't expose it publicly without auth.
 
 Release and commit feeds are fetched without credentials, with conditional requests so an unchanged feed costs a 304.
 
@@ -233,7 +234,7 @@ ssh -NL /tmp/remote.sock:/var/run/docker.sock myserver &
 DOCKER_HOST=unix:///tmp/remote.sock python -m dockfeed --once
 ```
 
-The code is split by concern, all under `dockfeed/`: `docker.py` (socket client), `source.py` (label and image name rules), `discover.py` (network lookups for unlabeled images), `forge.py` (GitHub, GitLab, Gitea and Forgejo feeds), `feed.py` (Atom and RSS in, Atom out), `summary.py` (folding updates into digests) and `app.py` (config, scan loop, HTTP). Apart from feedparser everything is the standard library.
+The code is split by concern, all under `dockfeed/`: `docker.py` (socket client), `source.py` (label and image name rules), `discover.py` (network lookups for unlabeled images), `forge.py` (GitHub, GitLab, Gitea and Forgejo feeds), `feed.py` (Atom and RSS in, Atom out), `summary.py` (folding updates into digests) and `app.py` (config, scan loop, HTTP). Apart from feedparser, everything is standard library.
 
 The image is built from `python:3.14-alpine`, then `docker/slim.sh` copies only what DockFeed needs onto `scratch`: the interpreter, the stdlib minus tests, GUI, REPL, database and other unused modules (as bytecode only), the shared libraries those link against, the time zone database and the CA bundle. A smoke stage (`docker/smoke.py`) runs inside that filesystem during the build, so pruning too much fails the build rather than the container. If a new import fails in the image only, the module was pruned: take it out of the `rm` lists in `slim.sh`. Tracebacks in the image show no source lines, since only bytecode ships.
 
