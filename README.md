@@ -246,8 +246,9 @@ uv pip compile requirements.txt -o requirements.lock --python-version 3.14 --gen
 
 ### CI
 
-- **Lint and test** runs on every push and pull request: ruff (lint and format), mypy in strict mode, pip-audit on the locked dependencies, hadolint on the Dockerfile, pytest on Python 3.12 and 3.14, and a check that `requirements.lock` still matches `requirements.txt`. `.pre-commit-config.yaml` runs the same ruff checks locally (`pip install pre-commit && pre-commit install`).
+- **Lint and test** runs on every push and pull request: ruff (lint and format), mypy in strict mode, pip-audit on the locked dependencies, hadolint on the Dockerfile, actionlint on the workflows, pytest on Python 3.12 and 3.14, and a check that `requirements.lock` still matches `requirements.txt`. `.pre-commit-config.yaml` runs the same ruff checks locally (`pip install pre-commit && pre-commit install`).
 - **Publish Docker image** builds the multi-arch image and pushes it to GHCR on every push to `main` and on `v*.*.*` tags.
+- **Official images** checks every week that each repo in the official image map (`OFFICIAL_IMAGES` in `dockfeed/source.py`) still exists, kept its name and is not archived, and fails with the list of entries to fix.
 - Dependabot opens weekly grouped PRs for the Python dependencies, the base image and the actions. They're merged automatically once lint and tests pass; for Python bumps the lock file is regenerated first.
 
 To cut a release: `git tag v1.0.0 && git push --tags`.
@@ -255,6 +256,8 @@ To cut a release: `git tag v1.0.0 && git push --tags`.
 ### Contributing
 
 Issues and pull requests are welcome. If an image isn't matched to its repo, open an issue with the image name and the repo it should map to. Most of the time the right fix is a rule in `dockfeed/source.py` or an entry in the official image list, which helps everyone running it.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
 
 ## License
 
